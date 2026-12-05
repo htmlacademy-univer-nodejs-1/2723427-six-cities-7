@@ -1,5 +1,3 @@
-import { Expose } from 'class-transformer';
-import { IsMongoId } from 'class-validator';
 import { Amenity, City, HousingType, Location } from '../../../types/index.js';
 import { UpdateOfferDto } from './update-offer.dto.js';
 
@@ -16,10 +14,4 @@ export class CreateOfferDto extends UpdateOfferDto {
   declare public price: number;
   declare public amenities: Amenity[];
   declare public coordinates: Location;
-}
-
-export class CreateOfferRequestDto extends CreateOfferDto {
-  @Expose()
-  @IsMongoId()
-  public authorId!: string;
 }
