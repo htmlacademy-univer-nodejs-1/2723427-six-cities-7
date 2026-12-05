@@ -1,0 +1,16 @@
+@baseUrl = http://localhost:4000
+@userId = 0123456789abcdef01234567
+
+POST {{baseUrl}}/api/users/avatar
+Content-Type: multipart/form-data; boundary=avatar-boundary
+
+--avatar-boundary
+Content-Disposition: form-data; name="userId"
+
+{{userId}}
+--avatar-boundary
+Content-Disposition: form-data; name="avatar"; filename="avatar-max.jpg"
+Content-Type: image/jpeg
+
+< ./markup/img/avatar-max.jpg
+--avatar-boundary--

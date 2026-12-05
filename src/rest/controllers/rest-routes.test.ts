@@ -2,9 +2,12 @@ import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
-import { readFile, rm } from 'node:fs/promises';
+import { mkdtempSync } from 'node:fs';
+import { readdir, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
+import { setTimeout } from 'node:timers/promises';
 import express from 'express';
 import { Config, RestSchema } from '../../shared/libs/config/index.js';
 import { Logger } from '../../shared/libs/logger/index.js';
@@ -12,20 +15,24 @@ import { CommentService } from '../../shared/modules/comment/index.js';
 import { OfferService } from '../../shared/modules/offer/index.js';
 import { UserService } from '../../shared/modules/user/index.js';
 import { HttpErrorExceptionFilter } from '../exception-filters/index.js';
-import { AVATAR_DIRECTORY, AVATAR_URL_PATH } from '../helpers/avatar.js';
+import { AVATAR_URL_PATH } from '../helpers/avatar.js';
 import { CommentController, FavoritesController, OfferController, UserController } from './index.js';
 
 const id = '0123456789abcdef01234567';
+const existingOfferId = '0123456789abcdef01234568';
 const avatarUserId = randomBytes(12).toString('hex');
-const logger: Logger = { info() {}, error() {}, warn() {}, debug() {} };
-const config = { get: () => 'secret' } as Config<RestSchema>;
+const tempDirectory = mkdtempSync(join(tmpdir(), 'six-cities-'));
+const uploadDirectory = join(tempDirectory, 'avatars');
+const noop = () => undefined;
+const logger: Logger = { info: noop, error: noop, warn: noop, debug: noop };
+const config = { get: (key: keyof RestSchema) => key === 'UPLOAD_DIRECTORY' ? uploadDirectory : 'secret' } as Config<RestSchema>;
 const offers = {
   find: async () => [{
     id, title: 'An apartment in Paris', postDate: new Date('2025-01-01T00:00:00Z'), city: 'Paris',
     location: { latitude: 48.9, longitude: 2.4 }, previewImage: 'https://example.com/room.jpg',
     isPremium: false, isFavorite: false, rating: 0, type: 'apartment', price: 100, commentCount: 0,
   }],
-  findById: async () => null,
+  findById: async (offerId: string) => offerId === existingOfferId ? { id: offerId } : null,
   updateById: async () => null,
   deleteById: async () => ({ id }),
 } as unknown as OfferService;
@@ -35,7 +42,7 @@ const users = {
   updateAvatar: async (userId: string, avatarPath: string) => userId === avatarUserId ? { id: userId, avatarPath } : null,
 } as unknown as UserService;
 const app = express();
-app.use(AVATAR_URL_PATH, express.static(AVATAR_DIRECTORY));
+app.use(AVATAR_URL_PATH, express.static(uploadDirectory));
 app.use(express.json(), ...[
   new OfferController(logger, config, offers, users),
   new CommentController(logger, config, {} as CommentService, offers, users),
@@ -56,7 +63,7 @@ before(async () => {
 after(async () => {
   server.close();
   server.closeAllConnections();
-  await rm(join(AVATAR_DIRECTORY, `${avatarUserId}.jpg`), { force: true });
+  await rm(tempDirectory, { recursive: true, force: true });
 });
 
 function request(path: string, method = 'GET', body?: unknown) {
@@ -118,7 +125,8 @@ test('requires a valid author and all offer fields before creating an offer', as
 });
 
 test('allows deleting an offer and reading favorites without a token', async () => {
-  assert.equal((await request(`/offers/${id}`, 'DELETE')).status, 204);
+  assert.equal((await request(`/offers/${id}`, 'DELETE')).status, 404);
+  assert.equal((await request(`/offers/${existingOfferId}`, 'DELETE')).status, 204);
   const response = await request(`/favorites?userId=${id}`);
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), []);
@@ -141,6 +149,15 @@ test('rejects an avatar whose reported image type does not match its contents', 
   assert.equal(response.status, 400);
 });
 
+test('rejects an avatar larger than 5 MiB', async () => {
+  const body = new FormData();
+  body.set('userId', avatarUserId);
+  body.set('avatar', new Blob([new Uint8Array(5 * 1024 * 1024 + 1)], { type: 'image/png' }), 'avatar.png');
+  const response = await fetch(`${url}/users/avatar`, { method: 'POST', body });
+  assert.equal(response.status, 400);
+  assert.equal((await response.json()).message, 'Invalid avatar upload');
+});
+
 test('stores an uploaded avatar and serves the original image bytes', async () => {
   const image = await readFile(new URL('../../../markup/img/avatar-max.jpg', import.meta.url));
   const body = new FormData();
@@ -149,6 +166,8 @@ test('stores an uploaded avatar and serves the original image bytes', async () =
   const response = await fetch(`${url}/users/avatar`, { method: 'POST', body });
   assert.equal(response.status, 200);
   const { avatarUrl } = await response.json();
+  assert.match(avatarUrl, /^\/avatars\/[\w-]{21}\.jpe?g$/);
+  assert(!avatarUrl.includes(avatarUserId));
   const imageResponse = await request(avatarUrl);
   assert.equal(imageResponse.status, 200);
   assert.deepEqual(Buffer.from(await imageResponse.arrayBuffer()), image);
@@ -159,5 +178,30 @@ test('stores an uploaded avatar and serves the original image bytes', async () =
     type: 'image/jpeg',
   }), 'avatar.jpg');
   assert.equal((await fetch(`${url}/users/avatar`, { method: 'POST', body: truncated })).status, 400);
+  assert.deepEqual(Buffer.from(await (await request(avatarUrl)).arrayBuffer()), image);
+
+  const secondResponse = await fetch(`${url}/users/avatar`, { method: 'POST', body });
+  assert.equal(secondResponse.status, 200);
+  const secondAvatarUrl = (await secondResponse.json()).avatarUrl;
+  assert.notEqual(secondAvatarUrl, avatarUrl);
+
+  body.set('userId', id);
+  assert.equal((await fetch(`${url}/users/avatar`, { method: 'POST', body })).status, 404);
+  for (let attempt = 0; attempt < 20 && (await readdir(uploadDirectory)).length > 2; attempt++) {
+    await setTimeout(10);
+  }
+  assert.deepEqual((await readdir(uploadDirectory)).sort(), [avatarUrl, secondAvatarUrl]
+    .map((path: string) => path.split('/').pop()).sort());
+});
+
+test('stores a PNG avatar using its MIME type', async () => {
+  const image = await readFile(new URL('../../../markup/img/no-places.png', import.meta.url));
+  const body = new FormData();
+  body.set('userId', avatarUserId);
+  body.set('avatar', new Blob([new Uint8Array(image)], { type: 'image/png' }), 'avatar.jpg');
+  const response = await fetch(`${url}/users/avatar`, { method: 'POST', body });
+  assert.equal(response.status, 200);
+  const { avatarUrl } = await response.json();
+  assert.match(avatarUrl, /\.png$/);
   assert.deepEqual(Buffer.from(await (await request(avatarUrl)).arrayBuffer()), image);
 });
