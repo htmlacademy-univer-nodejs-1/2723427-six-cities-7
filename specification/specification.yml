@@ -78,7 +78,7 @@ paths:
       description: |
         Выполняет аутентификацию пользователя по email и паролю.
         В случае успешной проверки возвращает токен и информацию о пользователе.
-        Токен передаётся в заголовке Authorization для проверки состояния пользователя.
+        JWT действует 24 часа и передаётся в заголовке Authorization как Bearer-токен.
       security: []
       requestBody:
         required: true
@@ -108,11 +108,10 @@ paths:
       operationId: checkLoginStatus
       summary: Проверка состояния пользователя
       description: |
-        Проверяет состояние клиента на основании сессионного токена.
+        Проверяет состояние клиента по JWT.
         Если клиент авторизован, возвращает информацию о пользователе
         без конфиденциальных данных (без пароля).
       security:
-        - {}
         - bearerAuth: []
       responses:
         '200':
@@ -135,11 +134,11 @@ paths:
       operationId: logoutUser
       summary: Выход из закрытой части приложения
       description: |
-        Клиент завершает сеанс, удаляя полученный токен у себя.
+        Для выхода клиент удаляет токен у себя. JWT действует до истечения срока.
       security: []
       responses:
         '204':
-          description: Сеанс завершён
+          description: Запрос обработан
 
   /users/avatar:
     post:
@@ -148,11 +147,12 @@ paths:
       operationId: uploadAvatar
       summary: Загрузка аватара пользователя
       description: |
-        Загружает изображение аватара пользователя.
+        Загружает изображение аватара текущего пользователя.
         Допустимые форматы: .jpg и .png.
         Максимальный размер файла — 5 МиБ.
         Размер изображения не должен превышать 16 777 216 пикселей.
-      security: []
+      security:
+        - bearerAuth: []
       requestBody:
         required: true
         content:
@@ -160,11 +160,8 @@ paths:
             schema:
               type: object
               required:
-                - userId
                 - avatar
               properties:
-                userId:
-                  $ref: '#/components/schemas/ObjectId'
                 avatar:
                   type: string
                   format: binary
@@ -187,6 +184,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HttpProblem'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '404':
           description: Пользователь не найден
           content:
@@ -239,8 +238,9 @@ paths:
       summary: Создание нового предложения
       description: |
         Создаёт новое предложение по аренде.
-        Автор задаётся полем authorId.
-      security: []
+        Сервер определяет автора по JWT.
+      security:
+        - bearerAuth: []
       requestBody:
         required: true
         content:
@@ -260,12 +260,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HttpProblem'
-        '404':
-          description: Автор не найден
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HttpProblem'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
 
   /offers/{offerId}:
     get:
@@ -304,8 +300,9 @@ paths:
       operationId: updateOffer
       summary: Редактирование предложения
       description: |
-        Обновляет предложение по аренде.
-      security: []
+        Автор может обновить своё предложение по аренде.
+      security:
+        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/OfferId'
       requestBody:
@@ -327,6 +324,10 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HttpProblem'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/OfferAuthorRequired'
         '404':
           description: Предложение не найдено
           content:
@@ -339,8 +340,9 @@ paths:
       operationId: deleteOffer
       summary: Удаление предложения
       description: |
-        Удаляет предложение по аренде. Комментарии удаляются автоматически.
-      security: []
+        Автор может удалить своё предложение по аренде. Комментарии удаляются автоматически.
+      security:
+        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/OfferId'
       responses:
@@ -348,6 +350,10 @@ paths:
           description: Предложение удалено
         '400':
           $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/OfferAuthorRequired'
         '404':
           description: Предложение не найдено
           content:
@@ -428,8 +434,9 @@ paths:
       summary: Добавление комментария для предложения
       description: |
         Добавляет комментарий к предложению по аренде.
-        Автор задаётся полем authorId.
-      security: []
+        Сервер определяет автора по JWT.
+      security:
+        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/OfferId'
       requestBody:
@@ -451,8 +458,10 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HttpProblem'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '404':
-          description: Предложение или автор не найдены
+          description: Предложение не найдено
           content:
             application/json:
               schema:
@@ -465,10 +474,9 @@ paths:
       operationId: getFavorites
       summary: Получение списка избранных предложений
       description: |
-        Возвращает избранные предложения указанного пользователя.
-      security: []
-      parameters:
-        - $ref: '#/components/parameters/UserId'
+        Возвращает избранные предложения текущего пользователя.
+      security:
+        - bearerAuth: []
       responses:
         '200':
           description: Список избранных предложений
@@ -478,8 +486,8 @@ paths:
                 type: array
                 items:
                   $ref: '#/components/schemas/OfferListItem'
-        '400':
-          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '404':
           description: Пользователь не найден
           content:
@@ -494,11 +502,11 @@ paths:
       operationId: addOfferToFavorites
       summary: Добавление предложения в избранное
       description: |
-        Добавляет предложение в список избранных указанного пользователя.
-      security: []
+        Добавляет предложение в список избранных текущего пользователя.
+      security:
+        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/OfferId'
-        - $ref: '#/components/parameters/UserId'
       responses:
         '201':
           description: Предложение добавлено в избранное
@@ -508,6 +516,8 @@ paths:
                 $ref: '#/components/schemas/OfferListItem'
         '400':
           $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '404':
           description: Предложение или пользователь не найдены
           content:
@@ -520,16 +530,18 @@ paths:
       operationId: removeOfferFromFavorites
       summary: Удаление предложения из избранного
       description: |
-        Удаляет предложение из списка избранных указанного пользователя.
-      security: []
+        Удаляет предложение из списка избранных текущего пользователя.
+      security:
+        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/OfferId'
-        - $ref: '#/components/parameters/UserId'
       responses:
         '204':
           description: Предложение удалено из избранного
         '400':
           $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '404':
           description: Предложение или пользователь не найдены
           content:
@@ -542,6 +554,7 @@ components:
     bearerAuth:
       type: http
       scheme: bearer
+      bearerFormat: JWT
 
   parameters:
     OfferId:
@@ -549,13 +562,6 @@ components:
       in: path
       required: true
       description: Идентификатор предложения по аренде
-      schema:
-        $ref: '#/components/schemas/ObjectId'
-    UserId:
-      name: userId
-      in: query
-      required: true
-      description: Идентификатор пользователя
       schema:
         $ref: '#/components/schemas/ObjectId'
     CityName:
@@ -567,6 +573,18 @@ components:
         $ref: '#/components/schemas/CityName'
 
   responses:
+    Unauthorized:
+      description: Требуется действующий токен текущего пользователя
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/HttpProblem'
+    OfferAuthorRequired:
+      description: Изменять предложение может только его автор
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/HttpProblem'
     BadRequest:
       description: Некорректный идентификатор или ошибка валидации запроса
       content:
@@ -737,7 +755,6 @@ components:
         - price
         - amenities
         - coordinates
-        - authorId
       properties:
         title:
           type: string
@@ -791,8 +808,6 @@ components:
           minItems: 1
         coordinates:
           $ref: '#/components/schemas/Coordinates'
-        authorId:
-          $ref: '#/components/schemas/ObjectId'
 
     UpdateOfferDto:
       type: object
@@ -882,7 +897,7 @@ components:
           description: Флаг «Премиум»
         isFavorite:
           type: boolean
-          description: Флаг «Избранное»
+          description: Предложение находится в избранном текущего пользователя. Для гостя всегда false.
         rating:
           description: 0, если оценок ещё нет. Иначе — рейтинг от 1 до 5 с одним знаком после запятой.
           oneOf:
@@ -952,7 +967,6 @@ components:
       required:
         - text
         - rating
-        - authorId
       properties:
         text:
           type: string
@@ -964,8 +978,6 @@ components:
           minimum: 1
           maximum: 5
           description: Рейтинг. Число от 1 до 5
-        authorId:
-          $ref: '#/components/schemas/ObjectId'
 
     Comment:
       type: object
