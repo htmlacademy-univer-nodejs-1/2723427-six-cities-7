@@ -11,6 +11,7 @@ import {
   toDetailedOfferResponse,
   toOfferListItemResponse,
 } from '../helpers/response.mapper.js';
+import { DocumentExistsMiddleware } from '../middleware/document-exists.middleware.js';
 import { ValidateDtoMiddleware } from '../middleware/validate-dto.middleware.js';
 import { ValidateObjectIdMiddleware } from '../middleware/validate-object-id.middleware.js';
 import { HttpMethod } from '../types/http-method.enum.js';
@@ -22,22 +23,26 @@ export class OfferController extends Controller {
     @inject(Component.Logger) logger: Logger,
     @inject(Component.Config) config: Config<RestSchema>,
     @inject(Component.OfferService) private readonly offerService: OfferService,
-    @inject(Component.UserService) private readonly userService: UserService,
+    @inject(Component.UserService) userService: UserService,
   ) {
     super(logger, config);
 
     const offerId = new ValidateObjectIdMiddleware('offerId');
+    const offerExists = new DocumentExistsMiddleware(offerService, 'Offer', 'offerId');
+    const authorExists = new DocumentExistsMiddleware(userService, 'User', 'authorId', 'body');
     this.addRoute({ path: '/offers', method: HttpMethod.Get, handler: this.index });
     this.addRoute({
       path: '/offers', method: HttpMethod.Post, handler: this.create,
-      middleware: [new ValidateDtoMiddleware(CreateOfferRequestDto)],
+      middleware: [new ValidateDtoMiddleware(CreateOfferRequestDto), authorExists],
     });
     this.addRoute({ path: '/offers/:offerId', method: HttpMethod.Get, handler: this.show, middleware: [offerId] });
     this.addRoute({
       path: '/offers/:offerId', method: HttpMethod.Put, handler: this.update,
       middleware: [offerId, new ValidateDtoMiddleware(UpdateOfferDto, true)],
     });
-    this.addRoute({ path: '/offers/:offerId', method: HttpMethod.Delete, handler: this.delete, middleware: [offerId] });
+    this.addRoute({
+      path: '/offers/:offerId', method: HttpMethod.Delete, handler: this.delete, middleware: [offerId, offerExists],
+    });
     this.addRoute({ path: '/cities/:city/premium', method: HttpMethod.Get, handler: this.indexPremium });
   }
 
@@ -53,10 +58,6 @@ export class OfferController extends Controller {
     { body }: Request<Record<string, string>, Record<string, unknown>, CreateOfferRequestDto>,
     res: Response,
   ): Promise<void> {
-    if (!await this.userService.findById(body.authorId)) {
-      throw new HttpError(StatusCodes.NOT_FOUND, `User with id «${body.authorId}» not found`);
-    }
-
     const offer = await this.offerService.create(body, body.authorId);
 
     this.created(res, toDetailedOfferResponse(offer));

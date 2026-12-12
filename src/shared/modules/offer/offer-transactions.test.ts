@@ -10,7 +10,8 @@ import { DefaultUserService, UserModel } from '../user/index.js';
 import { DefaultOfferService, OfferModel } from './index.js';
 
 const uri = process.env.TEST_MONGO_URI;
-const logger: Logger = { info() {}, error() {}, warn() {}, debug() {} };
+const noop = () => undefined;
+const logger: Logger = { info: noop, error: noop, warn: noop, debug: noop };
 
 test('offer transactions preserve related records on rollback and leave no orphans on concurrent deletion', { skip: !uri }, async (t) => {
   assert(uri);

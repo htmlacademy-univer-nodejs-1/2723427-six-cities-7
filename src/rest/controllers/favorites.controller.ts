@@ -8,6 +8,7 @@ import { OfferService } from '../../shared/modules/offer/index.js';
 import { UserService } from '../../shared/modules/user/index.js';
 import { HttpError } from '../errors/http-error.js';
 import { toOfferListItemResponse } from '../helpers/response.mapper.js';
+import { DocumentExistsMiddleware } from '../middleware/document-exists.middleware.js';
 import { ValidateObjectIdMiddleware } from '../middleware/validate-object-id.middleware.js';
 import { HttpMethod } from '../types/http-method.enum.js';
 import { Controller } from './controller.js';
@@ -24,6 +25,7 @@ export class FavoritesController extends Controller {
 
     const userId = new ValidateObjectIdMiddleware('userId', 'query');
     const offerId = new ValidateObjectIdMiddleware('offerId');
+    const offerExists = new DocumentExistsMiddleware(offerService, 'Offer', 'offerId');
     this.addRoute({ path: '/favorites', method: HttpMethod.Get, handler: this.index, middleware: [userId] });
     this.addRoute({
       path: '/offers/:offerId/favorites', method: HttpMethod.Post, handler: this.create,
@@ -31,7 +33,7 @@ export class FavoritesController extends Controller {
     });
     this.addRoute({
       path: '/offers/:offerId/favorites', method: HttpMethod.Delete, handler: this.delete,
-      middleware: [offerId, userId],
+      middleware: [offerId, userId, offerExists],
     });
   }
 
@@ -63,12 +65,6 @@ export class FavoritesController extends Controller {
 
   public async delete(req: Request, res: Response): Promise<void> {
     const userId = req.query.userId as string;
-    const offer = await this.offerService.findById(req.params.offerId);
-
-    if (!offer) {
-      throw new HttpError(StatusCodes.NOT_FOUND, `Offer with id «${req.params.offerId}» not found`);
-    }
-
     if (!await this.userService.removeFavoriteOffer(userId, req.params.offerId)) {
       throw new HttpError(StatusCodes.NOT_FOUND, `User with id «${userId}» not found`);
     }

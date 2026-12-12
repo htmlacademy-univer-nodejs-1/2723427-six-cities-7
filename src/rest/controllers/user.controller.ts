@@ -1,3 +1,4 @@
+import { resolve } from 'node:path';
 import { Request, Response } from 'express';
 import { inject, injectable } from 'inversify';
 import { StatusCodes } from 'http-status-codes';
@@ -7,10 +8,10 @@ import { Component } from '../../shared/types/index.js';
 import { CreateUserDto, LoginUserDto, UserService } from '../../shared/modules/user/index.js';
 import { HttpError } from '../errors/http-error.js';
 import { createAccessToken } from '../helpers/auth.js';
-import { storeAvatar, validateAvatar } from '../helpers/avatar.js';
 import { fillDTO } from '../helpers/fill-dto.js';
 import { toUserResponse } from '../helpers/response.mapper.js';
-import { UploadAvatarMiddleware } from '../middleware/upload-avatar.middleware.js';
+import { DocumentExistsMiddleware } from '../middleware/document-exists.middleware.js';
+import { SaveAvatarMiddleware, UploadAvatarMiddleware } from '../middleware/upload-avatar.middleware.js';
 import { ValidateDtoMiddleware } from '../middleware/validate-dto.middleware.js';
 import { ValidateObjectIdMiddleware } from '../middleware/validate-object-id.middleware.js';
 import { LoggedUserResponse } from '../responses/index.js';
@@ -38,7 +39,12 @@ export class UserController extends Controller {
     this.addRoute({ path: '/users/logout', method: HttpMethod.Post, handler: this.logout });
     this.addRoute({
       path: '/users/avatar', method: HttpMethod.Post, handler: this.uploadAvatar,
-      middleware: [new UploadAvatarMiddleware(), new ValidateObjectIdMiddleware('userId', 'body')],
+      middleware: [
+        new UploadAvatarMiddleware(),
+        new ValidateObjectIdMiddleware('userId', 'body'),
+        new SaveAvatarMiddleware(resolve(config.get('UPLOAD_DIRECTORY')), logger),
+        new DocumentExistsMiddleware(userService, 'User', 'userId', 'body'),
+      ],
     });
   }
 
@@ -91,17 +97,21 @@ export class UserController extends Controller {
   }
 
   public async uploadAvatar(req: Request, res: Response): Promise<void> {
-    const userId: string = req.body.userId;
-    const { image, extension } = await validateAvatar(req.file);
-
-    if (!await this.userService.findById(userId)) {
-      throw new HttpError(StatusCodes.NOT_FOUND, `User with id «${userId}» not found`);
+    if (res.destroyed) {
+      return;
     }
 
-    const avatarUrl = await storeAvatar(userId, image, extension);
+    const userId: string = req.body.userId;
+    const { url: avatarUrl, discard } = res.locals.pendingAvatar as { url: string; discard: () => Promise<void> };
+    delete res.locals.pendingAvatar;
 
-    if (!await this.userService.updateAvatar(userId, avatarUrl)) {
-      throw new HttpError(StatusCodes.NOT_FOUND, `User with id «${userId}» not found`);
+    try {
+      if (!await this.userService.updateAvatar(userId, avatarUrl)) {
+        throw new HttpError(StatusCodes.NOT_FOUND, `User with id «${userId}» not found`);
+      }
+    } catch (error) {
+      await discard();
+      throw error;
     }
 
     this.ok(res, { avatarUrl });

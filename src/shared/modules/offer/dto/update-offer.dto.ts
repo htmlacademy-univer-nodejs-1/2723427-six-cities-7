@@ -5,7 +5,11 @@ import {
 import { Amenity, City, HousingType } from '../../../types/index.js';
 import { CoordinatesDto } from './coordinates.dto.js';
 
-const imageUrlOptions = { protocols: ['http', 'https'], require_protocol: true, require_tld: false };
+const imageUrlOptions = {
+  protocols: ['http', 'https'],
+  'require_protocol': true,
+  'require_tld': false,
+};
 
 export class UpdateOfferDto {
   @Expose()
