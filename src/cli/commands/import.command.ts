@@ -1,24 +1,26 @@
 import chalk from 'chalk';
+import { validateSync } from 'class-validator';
+import { fillDTO } from '../../rest/helpers/fill-dto.js';
 import { Command } from './command.interface.js';
 import { TSVFileReader } from '../../shared/libs/file-reader/index.js';
 import { DatabaseClient, MongoDatabaseClient } from '../../shared/libs/database-client/index.js';
 import { Logger, PinoLogger } from '../../shared/libs/logger/index.js';
-import { DefaultUserService, UserModel, UserService } from '../../shared/modules/user/index.js';
-import { DefaultOfferService, OfferModel, OfferService } from '../../shared/modules/offer/index.js';
+import { CreateUserDto, DefaultUserService, UserModel, UserService } from '../../shared/modules/user/index.js';
+import { CreateOfferDto, DefaultOfferService, OfferModel, OfferService } from '../../shared/modules/offer/index.js';
 import { CommentModel } from '../../shared/modules/comment/index.js';
 import { getMongoURI } from '../../shared/helpers/database.js';
+import { loadEnvironment, readPort } from '../../shared/libs/config/rest.config.js';
 import { Offer } from '../../shared/types/index.js';
 
 const DEFAULT_DB_PORT = 27017;
 const DEFAULT_USER_PASSWORD = '123456';
-const USAGE = 'Пример: --import <path> <login> <password> <host> <dbname> <salt>';
+const USAGE = 'Пример: --import <path>';
 
 export class ImportCommand implements Command {
   private readonly logger: Logger;
   private readonly databaseClient: DatabaseClient;
   private readonly userService: UserService;
   private readonly offerService: OfferService;
-  private salt = '';
 
   constructor() {
     this.logger = new PinoLogger();
@@ -31,16 +33,16 @@ export class ImportCommand implements Command {
     return '--import';
   }
 
-  private async saveOffer(offer: Offer): Promise<void> {
-    const user = await this.userService.findOrCreate({
+  private async saveOffer(offer: Offer, salt: string): Promise<void> {
+    const userDto = fillDTO(CreateUserDto, {
       name: offer.author.name,
       email: offer.author.email,
       avatarPath: offer.author.avatarPath,
       password: DEFAULT_USER_PASSWORD,
       userType: offer.author.type,
-    }, this.salt);
+    });
 
-    await this.offerService.create({
+    const offerDto = fillDTO(CreateOfferDto, {
       title: offer.title,
       description: offer.description,
       city: offer.city,
@@ -53,33 +55,55 @@ export class ImportCommand implements Command {
       price: offer.price,
       amenities: offer.amenities,
       coordinates: offer.location,
-    }, user.id, offer.postDate);
+    });
+
+    const validationOptions = { validationError: { target: false, value: false } };
+    const errors = [...validateSync(userDto, validationOptions), ...validateSync(offerDto, validationOptions)];
+    if (errors.length > 0) {
+      throw new Error(`Недопустимые поля: ${errors.map(({ property }) => property).join(', ')}`);
+    }
+
+    const user = await this.userService.findOrCreate(userDto, salt);
+    await this.offerService.create(offerDto, user.id, offer.postDate);
   }
 
   public async execute(...parameters: string[]): Promise<void> {
-    const [filename, login, password, host, dbname, salt] = parameters;
+    const [filename, ...connectionArgs] = parameters;
 
-    if (! filename || ! login || ! password || ! host || ! dbname || ! salt) {
-      console.error(chalk.red(`Не хватает аргументов. ${USAGE}`));
+    if (!filename?.trim() || (connectionArgs.length !== 0 && connectionArgs.length !== 5)) {
+      console.error(chalk.red(`Неверные аргументы. ${USAGE}`));
       process.exitCode = 1;
       return;
     }
 
-    this.salt = salt;
-    const fileReader = new TSVFileReader(filename.trim());
-    let offerCount = 0;
-
-    fileReader.on('offer', (offer: Offer, resolve: () => void, reject: (error: unknown) => void) => {
-      this.saveOffer(offer)
-        .then(() => {
-          offerCount++;
-          resolve();
-        })
-        .catch(reject);
-    });
-
     try {
-      await this.databaseClient.connect(getMongoURI(login, password, host, DEFAULT_DB_PORT, dbname));
+      if (connectionArgs.length === 0) {
+        loadEnvironment();
+      }
+
+      const { DB_USER, DB_PASSWORD, DB_HOST, DB_NAME, SALT } = process.env;
+      const [login, password, host, dbname, salt] = connectionArgs.length
+        ? connectionArgs
+        : [DB_USER, DB_PASSWORD, DB_HOST, DB_NAME, SALT];
+      const port = connectionArgs.length ? DEFAULT_DB_PORT : readPort('DB_PORT');
+
+      if (!login || !password || !host || !dbname || !salt) {
+        throw new Error('Укажите DB_USER, DB_PASSWORD, DB_HOST, DB_NAME и SALT.');
+      }
+
+      const fileReader = new TSVFileReader(filename.trim());
+      let offerCount = 0;
+
+      fileReader.on('offer', (offer: Offer, resolve: () => void, reject: (error: unknown) => void) => {
+        this.saveOffer(offer, salt)
+          .then(() => {
+            offerCount++;
+            resolve();
+          })
+          .catch(reject);
+      });
+
+      await this.databaseClient.connect(getMongoURI(login, password, host, port, dbname));
       await fileReader.read();
       console.info(chalk.green(`Импортировано предложений: ${offerCount}`));
     } catch (error: unknown) {

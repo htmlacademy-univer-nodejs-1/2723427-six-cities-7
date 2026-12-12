@@ -10,7 +10,7 @@
   "main": "main.rest.js",
   "scripts": {
     "start": "npm run build && node ./dist/main.rest.js",
-    "start:dev": "tsx ./src/main.rest.ts | pino-pretty --colorize --translateTime SYS:standard",
+    "start:dev": "tsx ./src/main.rest.ts --pretty",
     "build": "npm run clean && npm run compile",
     "lint": "eslint src/ --ext .ts",
     "compile": "tsc -p tsconfig.json",
@@ -22,6 +22,7 @@
   "devDependencies": {
     "@types/convict": "^6.1.6",
     "@types/convict-format-with-validator": "^6.0.6",
+    "@types/cors": "^2.8.19",
     "@types/express": "^4.17.25",
     "@types/mime-types": "^3.0.1",
     "@types/multer": "^2.3.0",
@@ -39,7 +40,7 @@
   },
   "type": "module",
   "engines": {
-    "node": "^18.17.0",
+    "node": "^24.0.0 || ^26.0.0",
     "npm": ">=8"
   },
   "dependencies": {
@@ -49,11 +50,13 @@
     "class-validator": "^0.15.1",
     "convict": "^6.2.5",
     "convict-format-with-validator": "^6.2.0",
+    "cors": "^2.8.6",
     "dotenv": "^18.0.8",
     "express": "^4.22.3",
     "express-async-handler": "^1.2.0",
     "http-status-codes": "^2.3.0",
     "inversify": "^6.2.2",
+    "jose": "5.10.0",
     "mime-types": "^3.0.2",
     "mongoose": "8.21.1",
     "multer": "^2.5.0",

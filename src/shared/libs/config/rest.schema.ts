@@ -17,6 +17,7 @@ export type RestSchema = {
   DB_PASSWORD: string;
   DB_NAME: string;
   SALT: string;
+  JWT_SECRET: string;
   UPLOAD_DIRECTORY: string;
 };
 
@@ -37,7 +38,7 @@ export const configRestSchema = convict<RestSchema>({
     doc: 'Port to connect to the database (MongoDB)',
     format: 'port',
     env: 'DB_PORT',
-    default: 27017,
+    default: null,
   },
   DB_USER: {
     doc: 'Username to connect to the database',
@@ -55,7 +56,7 @@ export const configRestSchema = convict<RestSchema>({
     doc: 'Database name (MongoDB)',
     format: nonEmptyString,
     env: 'DB_NAME',
-    default: 'six-cities',
+    default: null,
   },
   SALT: {
     doc: 'Salt for password hash',
@@ -63,10 +64,24 @@ export const configRestSchema = convict<RestSchema>({
     env: 'SALT',
     default: null,
   },
+  JWT_SECRET: {
+    doc: 'Secret key for signing access tokens',
+    format: (value: unknown) => {
+      if (typeof value !== 'string' || Buffer.byteLength(value.trim()) < 32) {
+        throw new Error('must be at least 32 bytes');
+      }
+      if (value.trim() === 'example-signing-key-change-before-use') {
+        throw new Error('replace the example key with a generated secret');
+      }
+    },
+    env: 'JWT_SECRET',
+    default: null,
+    sensitive: true,
+  },
   UPLOAD_DIRECTORY: {
     doc: 'Directory for user-uploaded files',
     format: nonEmptyString,
     env: 'UPLOAD_DIRECTORY',
-    default: 'uploads/avatars',
+    default: null,
   },
 });

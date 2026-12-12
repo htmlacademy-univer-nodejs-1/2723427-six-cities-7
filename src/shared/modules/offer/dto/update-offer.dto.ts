@@ -1,6 +1,7 @@
 import { Expose, Transform, Type } from 'class-transformer';
 import {
-  ArrayMinSize, ArrayMaxSize, IsArray, IsBoolean, IsEnum, IsInt, IsObject, IsUrl, Length, Max, Min, ValidateNested,
+  ArrayMinSize, ArrayMaxSize, IsArray, IsBoolean, IsEnum, IsInt, IsISO8601, IsObject, IsUrl, Length, Matches, Max, Min,
+  ValidateIf, ValidateNested,
 } from 'class-validator';
 import { Amenity, City, HousingType } from '../../../types/index.js';
 import { CoordinatesDto } from './coordinates.dto.js';
@@ -21,6 +22,12 @@ export class UpdateOfferDto {
   @Transform(({ value }) => typeof value === 'string' ? value.trim() : value)
   @Length(20, 1024)
   public description?: string;
+
+  @Expose()
+  @ValidateIf((_dto, value) => value !== undefined)
+  @IsISO8601({ strict: true, strictSeparator: true })
+  @Matches(/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/)
+  public publishDate?: string;
 
   @Expose()
   @IsEnum(City)

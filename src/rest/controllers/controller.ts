@@ -1,11 +1,10 @@
-import { Request, Response, Router } from 'express';
+import { Response, Router } from 'express';
 import { injectable } from 'inversify';
 import { StatusCodes } from 'http-status-codes';
 import asyncHandler from 'express-async-handler';
 import { Logger } from '../../shared/libs/logger/index.js';
 import { Config, RestSchema } from '../../shared/libs/config/index.js';
 import { HttpError } from '../errors/http-error.js';
-import { getUserIdFromRequest } from '../helpers/auth.js';
 import { Route } from '../types/route.interface.js';
 import { ControllerInterface } from '../types/controller.interface.js';
 
@@ -71,12 +70,12 @@ export abstract class Controller implements ControllerInterface {
     this.send(res, StatusCodes.CONFLICT, { statusCode: StatusCodes.CONFLICT, message });
   }
 
-  protected getUserId(req: Request): string | null {
-    return getUserIdFromRequest(req, this.config.get('SALT'));
+  protected getUserId(res: Response): string | undefined {
+    return res.locals.userId as string | undefined;
   }
 
-  protected requireUserId(req: Request): string {
-    const userId = this.getUserId(req);
+  protected requireUserId(res: Response): string {
+    const userId = this.getUserId(res);
 
     if (!userId) {
       throw new HttpError(StatusCodes.UNAUTHORIZED, 'Unauthorized');

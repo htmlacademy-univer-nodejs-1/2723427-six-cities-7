@@ -58,7 +58,7 @@ function toOfferListItemPlain(offer: DocumentType<OfferEntity>) {
     preview: offer.previewImage,
     isPremium: offer.isPremium,
     isFavorite: offer.isFavorite,
-    rating: offer.rating,
+    rating: offer.rating === 0 ? 1 : offer.rating,
     housingType: offer.type,
     price: offer.price,
     commentsCount: offer.commentCount,

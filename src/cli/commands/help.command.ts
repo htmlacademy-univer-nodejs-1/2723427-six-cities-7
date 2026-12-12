@@ -16,7 +16,7 @@ ${chalk.bold('Команды:')}
 
  ${chalk.yellow('--version')}:                                                 ${chalk.gray('# выводит номер версии')}
  ${chalk.yellow('--help')}:                                                    ${chalk.gray('# печатает этот текст')}
- ${chalk.yellow('--import')} ${chalk.magenta('<path> <login> <password> <host> <dbname> <salt>')}:  ${chalk.gray('# импортирует данные из TSV в MongoDB')}
+ ${chalk.yellow('--import')} ${chalk.magenta('<path>')}:                                           ${chalk.gray('# импортирует данные из TSV в MongoDB')}
  ${chalk.yellow('--generate')} ${chalk.magenta('<n> <path> <url>')}                                ${chalk.gray('# генерирует произвольное количество тестовых данных')}
 `);
   }
