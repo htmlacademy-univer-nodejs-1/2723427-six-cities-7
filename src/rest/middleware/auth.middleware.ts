@@ -9,7 +9,7 @@ export class AuthMiddleware implements Middleware {
   constructor(
     private readonly secret: string,
     private readonly userService: UserService,
-    private readonly required = true,
+    private readonly access: 'required' | 'optional' | 'anonymous' = 'required',
   ) {}
 
   public async execute(req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -18,18 +18,19 @@ export class AuthMiddleware implements Middleware {
     const token = /^Bearer +([^\s]+)$/i.exec(req.headers.authorization ?? '')?.[1];
     const userId = token ? await getUserIdFromToken(token, this.secret) : undefined;
 
-    if (this.required) {
-      const user = userId ? await this.userService.findById(userId) : null;
+    const user = userId ? await this.userService.findById(userId) : null;
 
-      if (!user) {
-        res.set('WWW-Authenticate', 'Bearer');
-        throw new HttpError(StatusCodes.UNAUTHORIZED, 'Unauthorized');
-      }
-
-      res.locals.authenticatedUser = user;
+    if (this.access === 'required' && !user) {
+      res.set('WWW-Authenticate', 'Bearer');
+      throw new HttpError(StatusCodes.UNAUTHORIZED, 'Unauthorized');
     }
 
-    res.locals.userId = userId;
+    if (this.access === 'anonymous' && user) {
+      throw new HttpError(StatusCodes.FORBIDDEN, 'Registration is available only to anonymous clients');
+    }
+
+    res.locals.authenticatedUser = user;
+    res.locals.userId = user ? userId : undefined;
     next();
   }
 }

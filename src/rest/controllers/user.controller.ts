@@ -28,9 +28,10 @@ export class UserController extends Controller {
     super(logger, config);
 
     const requireAuth = new AuthMiddleware(config.get('JWT_SECRET'), userService);
+    const requireAnonymous = new AuthMiddleware(config.get('JWT_SECRET'), userService, 'anonymous');
     this.addRoute({
       path: '/users/register', method: HttpMethod.Post, handler: this.create,
-      middleware: [new ValidateDtoMiddleware(CreateUserDto)],
+      middleware: [requireAnonymous, new ValidateDtoMiddleware(CreateUserDto)],
     });
     this.addRoute({
       path: '/users/login', method: HttpMethod.Post, handler: this.login,
@@ -39,7 +40,9 @@ export class UserController extends Controller {
     this.addRoute({
       path: '/users/login', method: HttpMethod.Get, handler: this.checkLoginStatus, middleware: [requireAuth],
     });
-    this.addRoute({ path: '/users/logout', method: HttpMethod.Post, handler: this.logout });
+    this.addRoute({
+      path: '/users/logout', method: HttpMethod.Post, handler: this.logout, middleware: [requireAuth],
+    });
     this.addRoute({
       path: '/users/avatar', method: HttpMethod.Post, handler: this.uploadAvatar,
       middleware: [

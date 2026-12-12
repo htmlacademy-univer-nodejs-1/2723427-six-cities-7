@@ -27,6 +27,7 @@ export class DefaultOfferService implements OfferService {
     authorId: string,
     postDate?: Date
   ): Promise<DocumentType<OfferEntity>> {
+    const publicationDate = dto.publishDate === undefined ? postDate : new Date(dto.publishDate);
     const result = await this.offerModel.create({
       title: dto.title,
       description: dto.description,
@@ -41,7 +42,7 @@ export class DefaultOfferService implements OfferService {
       amenities: dto.amenities,
       authorId,
       location: dto.coordinates,
-      ...(postDate ? { postDate } : {}),
+      ...(publicationDate ? { postDate: publicationDate } : {}),
     });
     this.logger.info(`New offer created: ${dto.title}`);
 
@@ -151,7 +152,7 @@ export class DefaultOfferService implements OfferService {
       { $group: { _id: null, rating: { $avg: '$rating' } } },
     ]).session(session).exec();
 
-    const rating = ratingData ? Math.round(ratingData.rating * 10) / 10 : 0;
+    const rating = ratingData ? Math.round(ratingData.rating * 10) / 10 : 1;
 
     await this.offerModel.updateOne({ _id: id }, { rating }, { session }).exec();
   }
@@ -165,6 +166,10 @@ export class DefaultOfferService implements OfferService {
 
     if (dto.description !== undefined) {
       result.description = dto.description;
+    }
+
+    if (dto.publishDate !== undefined) {
+      result.postDate = new Date(dto.publishDate);
     }
 
     if (dto.city !== undefined) {
