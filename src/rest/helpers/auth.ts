@@ -1,54 +1,29 @@
-import { createHmac, timingSafeEqual } from 'node:crypto';
-import { Request } from 'express';
+import { errors, jwtVerify, SignJWT } from 'jose';
 
-const TOKEN_DELIMITER = '.';
+const JWT_ALGORITHM = 'HS256';
 
-export function createAccessToken(userId: string, secret: string): string {
-  const payload = Buffer
-    .from(JSON.stringify({ id: userId }))
-    .toString('base64url');
-  const signature = createHmac('sha256', secret)
-    .update(payload)
-    .digest('base64url');
-
-  return `${payload}${TOKEN_DELIMITER}${signature}`;
+export function createAccessToken(userId: string, secret: string): Promise<string> {
+  return new SignJWT()
+    .setProtectedHeader({ alg: JWT_ALGORITHM, typ: 'JWT' })
+    .setSubject(userId)
+    .setIssuedAt()
+    .setExpirationTime('24h')
+    .sign(Buffer.from(secret));
 }
 
-export function getUserIdFromToken(token: string, secret: string): string | null {
-  const [payload, signature] = token.split(TOKEN_DELIMITER);
-
-  if (!payload || !signature) {
-    return null;
-  }
-
-  const expectedSignature = createHmac('sha256', secret)
-    .update(payload)
-    .digest('base64url');
-  const signatureBuffer = Buffer.from(signature);
-  const expectedSignatureBuffer = Buffer.from(expectedSignature);
-
-  if (
-    signatureBuffer.length !== expectedSignatureBuffer.length
-    || !timingSafeEqual(signatureBuffer, expectedSignatureBuffer)
-  ) {
-    return null;
-  }
-
+export async function getUserIdFromToken(token: string, secret: string): Promise<string | undefined> {
   try {
-    const data = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as { id?: unknown };
+    const { payload } = await jwtVerify(token, Buffer.from(secret), {
+      algorithms: [JWT_ALGORITHM],
+      requiredClaims: ['sub', 'exp'],
+    });
 
-    return typeof data.id === 'string' ? data.id : null;
-  } catch {
-    return null;
+    return typeof payload.sub === 'string' && /^[a-f0-9]{24}$/i.test(payload.sub) ? payload.sub : undefined;
+  } catch (error) {
+    if (!(error instanceof errors.JOSEError)) {
+      throw error;
+    }
+
+    return undefined;
   }
-}
-
-export function getUserIdFromRequest(req: Request, secret: string): string | null {
-  const [scheme, token] = req.headers.authorization?.split(' ') ?? [];
-
-  if (scheme !== 'Bearer' || !token) {
-    return null;
-  }
-
-  return getUserIdFromToken(token, secret);
 }

@@ -1,19 +1,19 @@
 import { resolve } from 'node:path';
+import { DocumentType } from '@typegoose/typegoose';
 import { Request, Response } from 'express';
 import { inject, injectable } from 'inversify';
 import { StatusCodes } from 'http-status-codes';
 import { Logger } from '../../shared/libs/logger/index.js';
 import { Config, RestSchema } from '../../shared/libs/config/index.js';
 import { Component } from '../../shared/types/index.js';
-import { CreateUserDto, LoginUserDto, UserService } from '../../shared/modules/user/index.js';
+import { CreateUserDto, LoginUserDto, UserEntity, UserService } from '../../shared/modules/user/index.js';
 import { HttpError } from '../errors/http-error.js';
 import { createAccessToken } from '../helpers/auth.js';
 import { fillDTO } from '../helpers/fill-dto.js';
 import { toUserResponse } from '../helpers/response.mapper.js';
-import { DocumentExistsMiddleware } from '../middleware/document-exists.middleware.js';
+import { AuthMiddleware } from '../middleware/auth.middleware.js';
 import { SaveAvatarMiddleware, UploadAvatarMiddleware } from '../middleware/upload-avatar.middleware.js';
 import { ValidateDtoMiddleware } from '../middleware/validate-dto.middleware.js';
-import { ValidateObjectIdMiddleware } from '../middleware/validate-object-id.middleware.js';
 import { LoggedUserResponse } from '../responses/index.js';
 import { HttpMethod } from '../types/http-method.enum.js';
 import { Controller } from './controller.js';
@@ -27,6 +27,7 @@ export class UserController extends Controller {
   ) {
     super(logger, config);
 
+    const requireAuth = new AuthMiddleware(config.get('JWT_SECRET'), userService);
     this.addRoute({
       path: '/users/register', method: HttpMethod.Post, handler: this.create,
       middleware: [new ValidateDtoMiddleware(CreateUserDto)],
@@ -35,15 +36,16 @@ export class UserController extends Controller {
       path: '/users/login', method: HttpMethod.Post, handler: this.login,
       middleware: [new ValidateDtoMiddleware(LoginUserDto)],
     });
-    this.addRoute({ path: '/users/login', method: HttpMethod.Get, handler: this.checkLoginStatus });
+    this.addRoute({
+      path: '/users/login', method: HttpMethod.Get, handler: this.checkLoginStatus, middleware: [requireAuth],
+    });
     this.addRoute({ path: '/users/logout', method: HttpMethod.Post, handler: this.logout });
     this.addRoute({
       path: '/users/avatar', method: HttpMethod.Post, handler: this.uploadAvatar,
       middleware: [
+        requireAuth,
         new UploadAvatarMiddleware(),
-        new ValidateObjectIdMiddleware('userId', 'body'),
         new SaveAvatarMiddleware(resolve(config.get('UPLOAD_DIRECTORY')), logger),
-        new DocumentExistsMiddleware(userService, 'User', 'userId', 'body'),
       ],
     });
   }
@@ -73,22 +75,17 @@ export class UserController extends Controller {
       throw new HttpError(StatusCodes.UNAUTHORIZED, 'Invalid email or password');
     }
 
-    const token = createAccessToken(user.id, this.config.get('SALT'));
+    const token = await createAccessToken(user.id, this.config.get('JWT_SECRET'));
 
+    res.set('Cache-Control', 'no-store');
     this.ok(res, fillDTO(LoggedUserResponse, {
       token,
       user: toUserResponse(user),
     }));
   }
 
-  public async checkLoginStatus(req: Request, res: Response): Promise<void> {
-    const userId = this.requireUserId(req);
-    const user = await this.userService.findById(userId);
-
-    if (!user) {
-      throw new HttpError(StatusCodes.UNAUTHORIZED, 'Unauthorized');
-    }
-
+  public async checkLoginStatus(_req: Request, res: Response): Promise<void> {
+    const user = res.locals.authenticatedUser as DocumentType<UserEntity>;
     this.ok(res, toUserResponse(user));
   }
 
@@ -96,12 +93,12 @@ export class UserController extends Controller {
     this.noContent(res);
   }
 
-  public async uploadAvatar(req: Request, res: Response): Promise<void> {
+  public async uploadAvatar(_req: Request, res: Response): Promise<void> {
     if (res.destroyed) {
       return;
     }
 
-    const userId: string = req.body.userId;
+    const userId = this.requireUserId(res);
     const { url: avatarUrl, discard } = res.locals.pendingAvatar as { url: string; discard: () => Promise<void> };
     delete res.locals.pendingAvatar;
 

@@ -4,11 +4,12 @@ import { StatusCodes } from 'http-status-codes';
 import { Logger } from '../../shared/libs/logger/index.js';
 import { Config, RestSchema } from '../../shared/libs/config/index.js';
 import { Component } from '../../shared/types/index.js';
-import { CommentService, CreateCommentDto } from '../../shared/modules/comment/index.js';
+import { CommentService, CreateCommentRequestDto } from '../../shared/modules/comment/index.js';
 import { OfferService } from '../../shared/modules/offer/index.js';
 import { UserService } from '../../shared/modules/user/index.js';
 import { HttpError } from '../errors/http-error.js';
 import { toCommentResponse } from '../helpers/response.mapper.js';
+import { AuthMiddleware } from '../middleware/auth.middleware.js';
 import { DocumentExistsMiddleware } from '../middleware/document-exists.middleware.js';
 import { ValidateDtoMiddleware } from '../middleware/validate-dto.middleware.js';
 import { ValidateObjectIdMiddleware } from '../middleware/validate-object-id.middleware.js';
@@ -26,15 +27,15 @@ export class CommentController extends Controller {
   ) {
     super(logger, config);
 
+    const requireAuth = new AuthMiddleware(config.get('JWT_SECRET'), userService);
     const offerId = new ValidateObjectIdMiddleware('offerId');
     const offerExists = new DocumentExistsMiddleware(offerService, 'Offer', 'offerId');
-    const authorExists = new DocumentExistsMiddleware(userService, 'User', 'authorId', 'body');
     this.addRoute({
       path: '/offers/:offerId/comments', method: HttpMethod.Get, handler: this.index, middleware: [offerId, offerExists],
     });
     this.addRoute({
       path: '/offers/:offerId/comments', method: HttpMethod.Post, handler: this.create,
-      middleware: [offerId, new ValidateDtoMiddleware(CreateCommentDto), offerExists, authorExists],
+      middleware: [requireAuth, offerId, new ValidateDtoMiddleware(CreateCommentRequestDto), offerExists],
     });
   }
 
@@ -45,13 +46,13 @@ export class CommentController extends Controller {
   }
 
   public async create(
-    req: Request<Record<string, string>, Record<string, unknown>, Omit<CreateCommentDto, 'offerId'>>,
+    req: Request<Record<string, string>, Record<string, unknown>, CreateCommentRequestDto>,
     res: Response,
   ): Promise<void> {
-    const { text, rating, authorId } = req.body;
+    const { text, rating } = req.body;
 
     const comment = await this.commentService.create({
-      text, rating, authorId, offerId: req.params.offerId,
+      text, rating, authorId: this.requireUserId(res), offerId: req.params.offerId,
     });
 
     if (!comment) {
