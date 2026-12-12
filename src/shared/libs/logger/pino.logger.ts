@@ -4,7 +4,12 @@ import { Logger } from './logger.interface.js';
 
 @injectable()
 export class PinoLogger implements Logger {
-  private readonly logger: PinoInstance = pino();
+  private readonly logger: PinoInstance = pino({
+    transport: process.argv.includes('--pretty') ? {
+      target: 'pino-pretty',
+      options: { colorize: true, translateTime: 'SYS:standard' },
+    } : undefined,
+  });
 
   public info(message: string, ...args: unknown[]): void {
     this.logger.info(message, ...args);

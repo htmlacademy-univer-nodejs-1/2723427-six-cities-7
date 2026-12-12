@@ -8,6 +8,7 @@ import { OfferService } from '../../shared/modules/offer/index.js';
 import { UserService } from '../../shared/modules/user/index.js';
 import { HttpError } from '../errors/http-error.js';
 import { toOfferListItemResponse } from '../helpers/response.mapper.js';
+import { AuthMiddleware } from '../middleware/auth.middleware.js';
 import { DocumentExistsMiddleware } from '../middleware/document-exists.middleware.js';
 import { ValidateObjectIdMiddleware } from '../middleware/validate-object-id.middleware.js';
 import { HttpMethod } from '../types/http-method.enum.js';
@@ -23,22 +24,22 @@ export class FavoritesController extends Controller {
   ) {
     super(logger, config);
 
-    const userId = new ValidateObjectIdMiddleware('userId', 'query');
+    const requireAuth = new AuthMiddleware(config.get('JWT_SECRET'), userService);
     const offerId = new ValidateObjectIdMiddleware('offerId');
     const offerExists = new DocumentExistsMiddleware(offerService, 'Offer', 'offerId');
-    this.addRoute({ path: '/favorites', method: HttpMethod.Get, handler: this.index, middleware: [userId] });
+    this.addRoute({ path: '/favorites', method: HttpMethod.Get, handler: this.index, middleware: [requireAuth] });
     this.addRoute({
       path: '/offers/:offerId/favorites', method: HttpMethod.Post, handler: this.create,
-      middleware: [offerId, userId],
+      middleware: [requireAuth, offerId],
     });
     this.addRoute({
       path: '/offers/:offerId/favorites', method: HttpMethod.Delete, handler: this.delete,
-      middleware: [offerId, userId, offerExists],
+      middleware: [requireAuth, offerId, offerExists],
     });
   }
 
-  public async index(req: Request, res: Response): Promise<void> {
-    const userId = req.query.userId as string;
+  public async index(_req: Request, res: Response): Promise<void> {
+    const userId = this.requireUserId(res);
     const offers = await this.userService.findFavoriteOffers(userId);
 
     if (!offers) {
@@ -49,7 +50,7 @@ export class FavoritesController extends Controller {
   }
 
   public async create(req: Request, res: Response): Promise<void> {
-    const userId = req.query.userId as string;
+    const userId = this.requireUserId(res);
     const favoriteOffer = await this.offerService.addFavorite(req.params.offerId, userId);
 
     if (favoriteOffer === 'offer-not-found') {
@@ -64,7 +65,7 @@ export class FavoritesController extends Controller {
   }
 
   public async delete(req: Request, res: Response): Promise<void> {
-    const userId = req.query.userId as string;
+    const userId = this.requireUserId(res);
     if (!await this.userService.removeFavoriteOffer(userId, req.params.offerId)) {
       throw new HttpError(StatusCodes.NOT_FOUND, `User with id «${userId}» not found`);
     }

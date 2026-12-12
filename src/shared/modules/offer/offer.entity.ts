@@ -43,7 +43,7 @@ export class OfferEntity extends defaultClasses.TimeStamps {
   @prop({ required: true, default: false, type: () => Boolean })
   public isFavorite!: boolean;
 
-  @prop({ required: true, default: 0, type: () => Number })
+  @prop({ required: true, default: 1, type: () => Number })
   public rating!: number;
 
   @prop({ required: true, type: () => String, enum: HousingType })
