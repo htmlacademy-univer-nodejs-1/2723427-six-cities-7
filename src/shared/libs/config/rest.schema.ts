@@ -17,6 +17,7 @@ export type RestSchema = {
   DB_PASSWORD: string;
   DB_NAME: string;
   SALT: string;
+  JWT_SECRET: string;
   UPLOAD_DIRECTORY: string;
 };
 
@@ -62,6 +63,17 @@ export const configRestSchema = convict<RestSchema>({
     format: nonEmptyString,
     env: 'SALT',
     default: null,
+  },
+  JWT_SECRET: {
+    doc: 'Secret key for signing access tokens',
+    format: (value: unknown) => {
+      if (typeof value !== 'string' || Buffer.byteLength(value.trim()) < 32) {
+        throw new Error('must be at least 32 bytes');
+      }
+    },
+    env: 'JWT_SECRET',
+    default: null,
+    sensitive: true,
   },
   UPLOAD_DIRECTORY: {
     doc: 'Directory for user-uploaded files',
