@@ -1,4 +1,5 @@
 import { resolve } from 'node:path';
+import cors from 'cors';
 import express, { Express } from 'express';
 import { inject, injectable } from 'inversify';
 import { StatusCodes } from 'http-status-codes';
@@ -42,6 +43,7 @@ export class RestApplication {
   }
 
   public registerMiddleware(): void {
+    this.expressApp.use(cors());
     this.expressApp.use(express.json());
     this.expressApp.use(AVATAR_URL_PATH, express.static(resolve(this.config.get('UPLOAD_DIRECTORY')), { index: false }));
     this.expressApp.get(DEFAULT_AVATAR_URL, (_req, res) => res.sendFile(DEFAULT_AVATAR_FILE));

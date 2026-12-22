@@ -1,5 +1,6 @@
 import { createReadStream } from 'node:fs';
 import { EventEmitter } from 'node:events';
+import { isISO8601 } from 'class-validator';
 import { FileReader } from './file-reader.interface.js';
 import { Amenity, City, HousingType, Offer, UserType } from '../../types/index.js';
 
@@ -13,11 +14,11 @@ export class TSVFileReader extends EventEmitter implements FileReader {
     super();
   }
 
-  private parseLineToOffer(line: string, lineNumber: number): Offer {
+  private parseLineToOffer(line: string): Offer {
     const fields = line.split('\t');
 
     if (fields.length !== OFFER_FIELDS_COUNT) {
-      throw new Error(`Line ${lineNumber}: expected ${OFFER_FIELDS_COUNT} fields, got ${fields.length}`);
+      throw new Error(`Expected ${OFFER_FIELDS_COUNT} fields, got ${fields.length}`);
     }
 
     const [
@@ -42,10 +43,19 @@ export class TSVFileReader extends EventEmitter implements FileReader {
       location,
     ] = fields;
 
+    const date = new Date(postDate);
+    if (!isISO8601(postDate, { strict: true }) || Number.isNaN(date.getTime())) {
+      throw new Error('Invalid publication date');
+    }
+
+    if (!/^(?:[1-4](?:\.\d)?|5(?:\.0)?)$/.test(rating)) {
+      throw new Error('Rating must be between 1 and 5 with at most one decimal place');
+    }
+
     return {
       title,
       description,
-      postDate: new Date(postDate),
+      postDate: date,
       city: city as City,
       previewImage,
       images: this.parseList(images),
@@ -53,9 +63,9 @@ export class TSVFileReader extends EventEmitter implements FileReader {
       isFavorite: this.parseBoolean(isFavorite),
       rating: Number(rating),
       type: type as HousingType,
-      bedrooms: Number.parseInt(bedrooms, 10),
-      maxAdults: Number.parseInt(maxAdults, 10),
-      price: Number.parseInt(price, 10),
+      bedrooms: this.parseInteger(bedrooms, 'rooms'),
+      maxAdults: this.parseInteger(maxAdults, 'guests'),
+      price: this.parseInteger(price, 'price'),
       amenities: this.parseList(amenities) as Amenity[],
       author: {
         name: authorName,
@@ -73,11 +83,25 @@ export class TSVFileReader extends EventEmitter implements FileReader {
   }
 
   private parseBoolean(value: string): boolean {
+    if (value !== 'true' && value !== 'false') {
+      throw new Error('Expected true or false');
+    }
     return value === 'true';
   }
 
+  private parseInteger(value: string, field: string): number {
+    if (!/^-?\d+$/.test(value)) {
+      throw new Error(`${field} must be an integer`);
+    }
+    return Number(value);
+  }
+
   private parseLocation(value: string): Offer['location'] {
-    const [latitude, longitude] = value.split(';').map(Number);
+    const parts = value.split(';');
+    if (parts.length !== 2 || parts.some((part) => !part.trim())) {
+      throw new Error('Expected a latitude and longitude');
+    }
+    const [latitude, longitude] = parts.map(Number);
     return { latitude, longitude };
   }
 
@@ -88,11 +112,14 @@ export class TSVFileReader extends EventEmitter implements FileReader {
       return;
     }
 
-    const offer = this.parseLineToOffer(trimmedLine, lineNumber);
-
-    await new Promise<void>((resolve, reject) => {
-      this.emit('offer', offer, resolve, reject);
-    });
+    try {
+      const offer = this.parseLineToOffer(trimmedLine);
+      await new Promise<void>((resolve, reject) => {
+        this.emit('offer', offer, resolve, reject);
+      });
+    } catch (error) {
+      throw new Error(`Line ${lineNumber}: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+    }
   }
 
   public async read(): Promise<void> {

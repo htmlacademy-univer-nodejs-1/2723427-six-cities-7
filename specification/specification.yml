@@ -5,9 +5,8 @@ info:
   description: |
     REST API сервиса «Шесть городов» для путешественников,
     не желающих переплачивать за аренду жилья.
-    На этом этапе операции с предложениями, комментариями, избранным и аватаром
-    доступны без токена. Переданный идентификатор пользователя выбирает запись,
-    но не подтверждает личность клиента.
+    Защищённые операции требуют JWT в заголовке Authorization.
+    Списки предложений и комментариев, премиальные предложения и карточки жилья доступны анонимно.
   version: 1.0.0
   license:
     name: MIT
@@ -40,6 +39,7 @@ paths:
       summary: Создание нового пользователя
       description: |
         Создаёт нового пользователя в системе.
+        Доступно только анонимным клиентам.
         Email создаваемого пользователя уникален.
         Конфиденциальные данные (пароль) в ответе не возвращаются.
       security: []
@@ -58,6 +58,12 @@ paths:
                 $ref: '#/components/schemas/User'
         '400':
           description: Ошибка валидации данных
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HttpProblem'
+        '403':
+          description: Клиент уже авторизован
           content:
             application/json:
               schema:
@@ -135,10 +141,13 @@ paths:
       summary: Выход из закрытой части приложения
       description: |
         Для выхода клиент удаляет токен у себя. JWT действует до истечения срока.
-      security: []
+      security:
+        - bearerAuth: []
       responses:
         '204':
           description: Запрос обработан
+        '401':
+          $ref: '#/components/responses/Unauthorized'
 
   /users/avatar:
     post:
@@ -707,7 +716,7 @@ components:
           description: Электронная почта пользователя
         avatarUrl:
           type: string
-          format: uri
+          format: uri-reference
           description: Ссылка на изображение аватара. Если аватар не загружен, возвращается изображение по умолчанию
         userType:
           $ref: '#/components/schemas/UserType'
@@ -766,6 +775,10 @@ components:
           minLength: 20
           maxLength: 1024
           description: Описание предложения
+        publishDate:
+          type: string
+          format: date-time
+          description: Дата публикации. По умолчанию сервер использует текущее время
         city:
           $ref: '#/components/schemas/CityName'
         preview:
@@ -823,6 +836,10 @@ components:
           minLength: 20
           maxLength: 1024
           description: Описание предложения
+        publishDate:
+          type: string
+          format: date-time
+          description: Новая дата публикации
         city:
           $ref: '#/components/schemas/CityName'
         preview:
@@ -899,13 +916,11 @@ components:
           type: boolean
           description: Предложение находится в избранном текущего пользователя. Для гостя всегда false.
         rating:
-          description: 0, если оценок ещё нет. Иначе — рейтинг от 1 до 5 с одним знаком после запятой.
-          oneOf:
-            - type: number
-              enum: [0]
-            - type: number
-              minimum: 1
-              maximum: 5
+          description: Средняя оценка по комментариям, округлённая до одного знака после запятой. Начальное значение — 1.
+          type: number
+          minimum: 1
+          maximum: 5
+          multipleOf: 0.1
         housingType:
           $ref: '#/components/schemas/HousingType'
         price:

@@ -29,7 +29,7 @@ export class OfferController extends Controller {
     super(logger, config);
 
     const requireAuth = new AuthMiddleware(config.get('JWT_SECRET'), userService);
-    const optionalAuth = new AuthMiddleware(config.get('JWT_SECRET'), userService, false);
+    const optionalAuth = new AuthMiddleware(config.get('JWT_SECRET'), userService, 'optional');
     const offerId = new ValidateObjectIdMiddleware('offerId');
     this.addRoute({ path: '/offers', method: HttpMethod.Get, handler: this.index, middleware: [optionalAuth] });
     this.addRoute({
